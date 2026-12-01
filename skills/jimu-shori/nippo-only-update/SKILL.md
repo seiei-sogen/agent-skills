@@ -1,6 +1,6 @@
 ---
 name: nippo-only-update
-description: 日報（nippo.md か nippo.adoc）に、自分が担当で「完了」以外の Backlog 課題のうち載っていないものを足し、載っている課題ごとに、Backlog のステータス行を最新にし、BE・FE・IaC など課題に関連する GitHub PR とブランチ名のうち足りないものを、日報の体裁で足す。日報の課題情報を更新してほしいと頼まれたときに使い、日報の文章の作成には使わない。
+description: 日報（nippo.md か nippo.adoc）に、自分が担当で「完了」以外の Backlog 課題のうち載っていないものを足し、載っている課題ごとに、Backlog のステータス行を最新にし、BE・FE・IaC など課題に関連する GitHub PR とブランチ名のうち足りないものを、日報の体裁で足す。続けて、日報の PR をローカルの看板 ticket-kanban に取り込む。日報の課題情報を更新してほしいと頼まれたときに使い、日報の文章の作成には使わない。
 ---
 
 # nippo-only-update
@@ -8,6 +8,7 @@ description: 日報（nippo.md か nippo.adoc）に、自分が担当で「完�
 日報 `~/develop/github.com.sogen/seiei-sogen/enterprise-agent-ssot/enterprises/ai-cross-memo/nippo/nippo.md`（なければ同じフォルダの `nippo.adoc`）を、Backlog と GitHub の情報で最新にする。
 日報の書き方は拡張子によらず同じで、両方あるときは `nippo.md` を使う。
 照合と書き換えは `scripts/nippo_only_update.py` が行う。
+日報に載った PR は、ローカルの看板 `~/develop/github.com.sogen/seiei-sogen/ticket-kanban` にも取り込む。看板のステータスなどは Backlog から直接読むので、看板に取り込むのは課題ごとの PR だけ。
 
 ## 1. スクリプトを実行する
 
@@ -22,7 +23,7 @@ python3 "<このスキルのディレクトリ>/scripts/nippo_only_update.py" [�
 | 終了コード | 意味 | 次にやること |
 | --- | --- | --- |
 | 0 | 成功（変更なしを含む） | 手順2へ |
-| 1 | 取得に失敗した課題やリポジトリがある。取れた分は書き換え済み | `== 失敗` の行を手順3で報告する |
+| 1 | 取得に失敗した課題やリポジトリがある。取れた分は書き換え済み | `== 失敗` の行を手順4で報告し、手順2へ |
 | 2 | 日報がないか、Backlog の接続先がない | 止めて報告する |
 
 Backlog の接続先は、環境変数 `BACKLOG_DOMAIN`・`BACKLOG_API_KEY`、なければ `~/.claude.json` にある backlog MCP の `env` から読む。
@@ -45,9 +46,23 @@ diff を読み、タイトルが課題キーで始まるだけの、本筋と違
 不要なら、その3行を日報から消す。
 全体を戻すときは `<日報のファイル名>.bak` で上書きする。
 
-## 3. 報告する
+## 3. 看板に取り込む
 
-足した課題と PR、変わったステータス、`== 報告` にある「足さない」と、`== 失敗` を伝える。
+手順2で日報を確かめてから、ticket-kanban のルートで取り込みのスクリプトを実行する。
+取り込みは足すだけで、あとから日報で消した PR は看板に残るので、確かめる前には取り込まない。
+
+```sh
+(cd ~/develop/github.com.sogen/seiei-sogen/ticket-kanban && bun scripts/import-nippo.ts <日報の絶対パス>)
+```
+
+- 日報は手順1と同じものを、`cd` で場所が変わっても指せるよう絶対パスで渡す。手順1でパスを省いたときは、上の `nippo.md`（なければ `nippo.adoc`）を渡す。日報に変更がなかったときも取り込む。
+- ルートで実行するのは、看板の DB（`data/kanban.db`）の場所がカレントディレクトリで決まり、bun の版も `mise.toml` で決まるため。
+- 何度実行しても同じ PR は重ならず、`N 件を追加、M 件はすでにありました` と出る。
+- 失敗しても日報の書き換えは戻さず、手順4でエラーを報告する。
+
+## 4. 報告する
+
+足した課題と PR、変わったステータス、`== 報告` にある「足さない」と、`== 失敗`、看板に足した PR の件数を伝える。
 
 新しいリポジトリを追うときは、スクリプトの `REPOS` にリポジトリ名と見出しを足す。
 スクリプトを変えたら、`python3 -m unittest "<このスキルのディレクトリ>/scripts/test_nippo_only_update.py"` が `OK` で終わることを確かめる。
