@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # AICROSS 配下の各リポジトリを更新する。先に、日報に載っている開いた PR のうちワークツリーがないものを git-wt で作る。
 # そのうえで元のワークツリー（develop / main / master）は fish の gp で pull し、git-wt のワークツリーには fish の gum と同じ手順で PR の base をマージする。
+# PR がマージ済みのワークツリーは、マージせずにワークツリーとローカル・リモートのブランチを消す。
 # rebase と違ってコミットの SHA が変わらないので、force push が要らない。最後に結果を TSV で標準出力へ出す。
 #   使い方: git-repo-update.sh [root] [nippo]
 #     root の既定は ~/develop/github.com/AICROSS、nippo の既定は enterprise-agent-ssot の ai-cross-memo/nippo/nippo.md、なければ nippo.adoc
@@ -45,6 +46,43 @@ merge_base() { # merge_base <path> <branch> <target> <PR の base（PR がなけ
   else
     git -C "$1" fetch origin && git -C "$1" -c merge.conflictstyle=zdiff3 merge --no-edit "$src"
   fi
+}
+
+in_pr() { # in_pr <path> <コミット> <PR の head のコミット> <PR の base>: コミットが PR の head か base に入っていれば成功
+  git -C "$1" merge-base --is-ancestor "$2" "$3" 2>/dev/null || git -C "$1" merge-base --is-ancestor "$2" "origin/$4" 2>/dev/null
+}
+
+# PR がマージ済みのブランチを、リモート・ワークツリー・ローカルの順に消す。
+# 消すのは、開いた PR の base でなく、未コミットの変更もなく、手元とリモートの先頭がどちらも PR の head か base に入っているときだけ。
+# マージのあとに足した作業と、積み重ねた PR の土台は残す。
+delete_merged() { # delete_merged <repo> <path> <branch> <PR 番号> <PR の head のコミット> <PR の base>
+  local stacked remote why=
+  stacked=$(cd "$2" && gh pr list --base "$3" --state open --json number --jq '.[0].number // empty') &&
+    remote=$(git -C "$2" ls-remote --heads origin "refs/heads/$3") &&
+    { [ -z "$remote" ] || git -C "$2" fetch -q origin "+refs/heads/$3:refs/remotes/origin/$3"; } ||
+    { add FAIL delete "$3" "$2" "gh pr list か origin からの取得に失敗"; return; }
+  # スカッシュでマージされ、リモートのブランチも消えていると、PR の head は GitHub の refs/pull にしか残らない。取れなければ判定は残す側に倒れる。
+  git -C "$2" fetch -q origin "refs/pull/$4/head" 2>/dev/null
+  if [ -n "$stacked" ]; then
+    why="開いた PR #$stacked の base になっている"
+  elif [ -n "$(git -C "$2" status --porcelain --untracked-files=all)" ]; then
+    why="未コミットの変更か未追跡のファイルがある"
+  elif ! in_pr "$2" HEAD "$5" "$6"; then
+    why="PR に入っていない手元のコミットがある"
+  elif [ -n "$remote" ] && ! in_pr "$2" "origin/$3" "$5" "$6"; then
+    why="PR に入っていないコミットが origin/$3 にある"
+  fi
+  [ -z "$why" ] || { add SKIP delete "$3" "$2" "PR #$4 はマージ済みだが、${why}ので消さない"; return; }
+  echo "== delete: $2 ($3)" >&2
+  # 確かめたあとに別の場所から push されていれば、消さずに失敗させる。
+  if [ -n "$remote" ] &&
+    ! git -C "$2" push -q origin --force-with-lease="refs/heads/$3:$(git -C "$2" rev-parse "origin/$3")" --delete "$3" >&2; then
+    add FAIL delete "$3" "$2" "git push origin --delete に失敗"
+    return
+  fi
+  git -C "$1" worktree remove "$2" >&2 && git -C "$1" branch -q -D "$3" >&2 ||
+    { add FAIL delete "$3" "$2" "ワークツリーかローカルのブランチを消せなかった${remote:+（リモートは消した）}"; return; }
+  add OK delete "$3" "$2" "PR #$4 はマージ済みなので、ワークツリーとローカル${remote:+・リモート}のブランチを消した"
 }
 
 # 自動の後片付けでワークツリーだけ消えた、開いた PR のブランチを作り直す。作ったものは下のループでマージの対象になる。
@@ -115,14 +153,20 @@ for repo in "$root"/*/; do
       code=$?
     else
       # gum と同じくマージは進めるが、競合を解消する git-upstream-sync は git add -A でコミットするので、競合したときに NOTE で知らせる。
-      [ -z "$(git -C "$path" status --porcelain)" ] || dirty="未コミットの変更か未追跡のファイルがある"
-      # 開いた PR があればそれを、なければ最新の PR を「状態<TAB>番号<TAB>base」で取る。
-      pr=$(cd "$path" && gh pr list --head "$branch" --state all --json state,number,baseRefName \
-        --jq '(map(select(.state == "OPEN")) + .)[0] // empty | "\(.state)\t\(.number)\t\(.baseRefName)"') ||
+      [ -z "$(git -C "$path" status --porcelain --untracked-files=all)" ] || dirty="未コミットの変更か未追跡のファイルがある"
+      # 開いた PR があればそれを、なければ最新の PR を「状態<TAB>番号<TAB>base<TAB>head のコミット」で取る。
+      pr=$(cd "$path" && gh pr list --head "$branch" --state all --json state,number,baseRefName,headRefOid \
+        --jq '(map(select(.state == "OPEN")) + .)[0] // empty | "\(.state)\t\(.number)\t\(.baseRefName)\t\(.headRefOid)"') ||
         { add FAIL worktree "$branch" "$path" "gh pr list に失敗"; continue; }
-      IFS=$'\t' read -r pr_state pr_number pr_base <<<"$pr"
-      # gum は PR が閉じたあとも既定ブランチをマージするが、マージ済みかクローズ済みのブランチはもう更新しない。
-      case $pr_state in MERGED | CLOSED) add SKIP worktree "$branch" "$path" "PR #$pr_number が $pr_state なので更新しない"; continue ;; esac
+      IFS=$'\t' read -r pr_state pr_number pr_base pr_head <<<"$pr"
+      # gum は PR が閉じたあとも既定ブランチをマージするが、閉じた PR のブランチはもう更新しない。マージ済みなら更新の代わりに消す。
+      case $pr_state:$branch in
+        # develop から main へのリリースの PR などがマージ済みでも、長く使うブランチは消さない。
+        MERGED:develop | MERGED:main | MERGED:master)
+          add SKIP delete "$branch" "$path" "PR #$pr_number はマージ済みだが、長く使うブランチなので消さない"; continue ;;
+        MERGED:*) delete_merged "$repo" "$path" "$branch" "$pr_number" "$pr_head" "$pr_base"; continue ;;
+        CLOSED:*) add SKIP worktree "$branch" "$path" "PR #$pr_number が CLOSED なので更新しない"; continue ;;
+      esac
       # PR がなければ origin/HEAD をマージ先にする。元のブランチと違えば（develop で開発し main が既定のリポジトリなど）決めずに飛ばす。
       default=$(git -C "$path" symbolic-ref --quiet --short refs/remotes/origin/HEAD)
       default=${default#origin/}

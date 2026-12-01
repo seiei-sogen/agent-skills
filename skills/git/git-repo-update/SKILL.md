@@ -1,6 +1,6 @@
 ---
 name: git-repo-update
-description: 日報（nippo.md か nippo.adoc）に載っている開いた PR のうちワークツリーがないものを git-wt で作り直し、AICROSS 配下の develop・main を fish の gp で pull し、git-wt のワークツリーに fish の gum と同じ手順で PR の base をマージして、競合を解消する。
+description: 日報（nippo.md か nippo.adoc）に載っている開いた PR のうちワークツリーがないものを git-wt で作り直し、AICROSS 配下の develop・main を fish の gp で pull し、PR がマージ済みのワークツリーはローカル・リモートのブランチごと消し、残りの git-wt のワークツリーに fish の gum と同じ手順で PR の base をマージして、競合を解消する。
 disable-model-invocation: true
 ---
 
@@ -19,11 +19,22 @@ git-wt で作った**ワークツリー**には、fish 関数 `gum`（`~/develop
 スクリプトは、fish の定義がない環境でも動くよう、`gum` を呼ばずに同じ手順を bash で行う。`gum` との違いは次の4つ。
 
 - 競合マーカーは、解消に使う `git-upstream-sync` と同じ `zdiff3` 形式で出す。
-- PR がマージ済みかクローズ済みのワークツリーは、もう更新が要らないので SKIP にする。
+- PR がクローズ済みのワークツリーは、もう更新が要らないので SKIP にする。マージ済みなら、更新せずに消す（下記）。
 - PR がなく、`origin/HEAD` が未設定か、既定ブランチが元のブランチと違うとき（develop で開発し、main が既定のリポジトリなど）は、マージ先を決められないので SKIP にする。
 - `git push` の案内は、標準出力の表の NOTE に書く。
 
 rebase と違ってコミットの SHA が変わらないので、force push は要らない。
+
+PR がマージ済みのワークツリーは、base をマージする代わりに、リモートのブランチ、ワークツリー、ローカルのブランチの順に消す。
+まだ使うブランチや、マージのあとに足した作業を失わないよう、次のどれかに当たれば消さずに SKIP にする。
+
+- develop・main・master のどれか（リリースの PR がマージ済みでも、長く使うブランチは消さない）
+- 開いた PR の base になっている（積み重ねた PR の土台を消すと、その PR が閉じられることがある）
+- 未コミットの変更か未追跡のファイルがある（`.gitignore` で無視されるファイルは一緒に消える）
+- 手元のブランチの先頭が、PR の head にも `origin/<base>` にも入っていない
+- `origin/<ブランチ>` の先頭が、PR の head にも `origin/<base>` にも入っていない
+
+確かめたあとに別の場所から push されていれば、リモートのブランチは消さずに FAIL にする（`--force-with-lease`）。
 
 ## 1. 一括で更新する
 
@@ -41,11 +52,13 @@ KIND が `create` の行は、日報の PR からワークツリーを作った�
 ローカルに残っていたブランチが origin より古ければ origin まで進めてから作り、origin と分岐していれば作らずに SKIP にする。
 ディレクトリだけ消えて登録が残ったワークツリーは、作る前に `git worktree prune` で片付ける。
 
+KIND が `delete` の行は、PR がマージ済みのワークツリーを消した結果。OK なら消し終え、SKIP なら NOTE の理由で残した。
+
 | RESULT | 状態 | 次にやること |
 | --- | --- | --- |
 | OK | 更新できた。NOTE に `git push が必要` があれば、手元でマージしたコミットが origin にまだない | 手順3で報告する |
 | CONFLICT | マージが競合で止まった。NOTE の `merge origin/<…>` が取り込んだ元。未コミットの変更があれば、そのことも NOTE にある | 手順2で解消する |
-| FAIL | `git wt`・`gp`・`git merge` が失敗した（fast-forward できない、gh の認証エラーなど） | 標準エラーから原因を読み、手順3で報告する |
+| FAIL | `git wt`・`gp`・`git merge`・ブランチの削除が失敗した（fast-forward できない、gh の認証エラーなど） | 標準エラーから原因を読み、手順3で報告する |
 | SKIP | 更新の対象外。理由は NOTE にある | そのままにして、手順3で NOTE を報告する。NOTE が「分岐している」の行は、どちらのコミットを残すかをユーザーに聞く |
 
 ## 2. CONFLICT の行で競合を解消する
@@ -62,6 +75,7 @@ CONFLICT の行ごとに PATH へ移動し、[`git-upstream-sync`](../git-upstre
 結果の表に加えて、次を報告する。
 
 - 作ったワークツリー（KIND が `create` の OK の行）
+- 消したブランチ（KIND が `delete` の OK の行）
 - `git push` が必要なブランチ（NOTE にそう書かれた OK の行と、手順2で解消した行）
 - FAIL と SKIP の理由、解消できなかった競合
 
