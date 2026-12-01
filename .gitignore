@@ -8,3 +8,4 @@ llm-agent-skills.adoc
 .claude/.headroom_wrap_owners.json
 
 node_modules/
+__pycache__/
