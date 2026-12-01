@@ -33,9 +33,13 @@ if [ "$1 $2" = "pr view" ]; then
   esac
   exit
 fi
+# pr list は --jq を当てた後の「状態<TAB>番号<TAB>base」を返す。
 [ "$1 $2" = "pr list" ] || exit 1
 while [ $# -gt 0 ]; do [ "$1" = --head ] && head=$2; shift; done
-case $head in feat-ok | feat-conflict | fix/gone | feat-stale | feat-diverged | feat-pruned | feat-dirty | feat-overlap | feat-pullconf) echo develop ;; esac
+case $head in
+  feat-ok | feat-conflict | fix/gone | feat-stale | feat-diverged | feat-pruned | feat-dirty | feat-overlap | feat-pullconf) printf 'OPEN\t1\tdevelop\n' ;;
+  feat-merged) printf 'MERGED\t5\tdevelop\n' ;;
+esac
 EOF
 chmod +x "$t/bin/gh"
 export PATH="$t/bin:$PATH"
@@ -67,6 +71,8 @@ git -C "$root/app" branch -q feat-diverged origin/develop
 git -C "$root/app" worktree add -q "$root/.worktrees/app-feat-pruned" feat-pruned && rm -rf "$root/.worktrees/app-feat-pruned"
 commit "$root/app" local-only develop-local.txt && git -C "$root/app" branch -qf feat-diverged HEAD && git -C "$root/app" reset -q --hard origin/develop
 for b in feat-ok feat-conflict feat-nopr feat-dirty feat-overlap feat-pullconf; do git -C "$root/app" worktree add -q "$root/.worktrees/app-$b" "$b"; done
+# マージ済みの PR のワークツリーを、スクリプトの外（手で作ったなど）で作った状態。日報からは作らないので、別の名前にする。
+git -C "$root/app" worktree add -q "$root/.worktrees/manual-feat-merged" feat-merged
 # 未コミットの変更。gum と同じく、マージと重ならなければマージを進め、重なれば git が止める。
 touch "$root/.worktrees/app-feat-dirty/untracked.txt" "$root/.worktrees/app-feat-conflict/untracked.txt"
 echo local >"$root/.worktrees/app-feat-overlap/shared.txt"
@@ -105,6 +111,7 @@ expect CONFLICT feat-conflict /app-feat-conflict "merge origin/develop"
 expect CONFLICT feat-conflict /app-feat-conflict "未追跡"
 expect CONFLICT feat-pullconf /app-feat-pullconf "merge origin/feat-pullconf"
 expect SKIP feat-nopr /app-feat-nopr "開いた PR がなく"
+expect SKIP feat-merged /manual-feat-merged "PR #5 が MERGED"
 expect OK feat-dirty /app-feat-dirty
 expect FAIL feat-overlap /app-feat-overlap "merge origin/develop"
 expect SKIP - /app-detached "detached"

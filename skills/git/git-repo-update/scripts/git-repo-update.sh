@@ -116,8 +116,13 @@ for repo in "$root"/*/; do
     else
       # gum と同じくマージは進めるが、競合を解消する git-upstream-sync は git add -A でコミットするので、競合したときに NOTE で知らせる。
       [ -z "$(git -C "$path" status --porcelain)" ] || dirty="未コミットの変更か未追跡のファイルがある"
-      pr_base=$(cd "$path" && gh pr list --head "$branch" --state open --json baseRefName --jq '.[0].baseRefName // empty') ||
+      # 開いた PR があればそれを、なければ最新の PR を「状態<TAB>番号<TAB>base」で取る。
+      pr=$(cd "$path" && gh pr list --head "$branch" --state all --json state,number,baseRefName \
+        --jq '(map(select(.state == "OPEN")) + .)[0] // empty | "\(.state)\t\(.number)\t\(.baseRefName)"') ||
         { add FAIL worktree "$branch" "$path" "gh pr list に失敗"; continue; }
+      IFS=$'\t' read -r pr_state pr_number pr_base <<<"$pr"
+      # gum は PR が閉じたあとも既定ブランチをマージするが、マージ済みかクローズ済みのブランチはもう更新しない。
+      case $pr_state in MERGED | CLOSED) add SKIP worktree "$branch" "$path" "PR #$pr_number が $pr_state なので更新しない"; continue ;; esac
       # PR がなければ origin/HEAD をマージ先にする。元のブランチと違えば（develop で開発し main が既定のリポジトリなど）決めずに飛ばす。
       default=$(git -C "$path" symbolic-ref --quiet --short refs/remotes/origin/HEAD)
       default=${default#origin/}

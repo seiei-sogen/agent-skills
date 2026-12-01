@@ -8,6 +8,7 @@ disable-model-invocation: true
 
 `~/develop/github.com/AICROSS/` 配下の各リポジトリを最新にする。
 先に、日報（`~/develop/github.com.sogen/seiei-sogen/enterprise-agent-ssot/enterprises/ai-cross-memo/nippo/nippo.md`、なければ `nippo.adoc`）に載っている PR のうち、開いているのにワークツリーがないもの（自動の後片付けで消えたものなど）を git-wt で作る。
+マージ済みやクローズ済みの PR は、ワークツリーを作らない。
 **元のワークツリー**（`git worktree list` の先頭にある develop・main・master）は、ユーザーの fish 関数 `gp` で pull する。
 git-wt で作った**ワークツリー**には、fish 関数 `gum`（`~/develop/github.com.sogen/seiei-sogen/linux-xdg-config-dotfiles/fish/conf.d/alias_git.fish`）と同じ手順で、PR の base（develop・main など）をマージする。
 
@@ -15,9 +16,10 @@ git-wt で作った**ワークツリー**には、fish 関数 `gum`（`~/develop
 2. GitHub 側でマージできなければ（競合や PR なし）、`git fetch origin` のあと、手元で `git merge --no-edit origin/<base>` する。base は PR の base で、PR がなければ `origin/HEAD` の既定ブランチ。
 
 `gum` と同じく `--autostash` は付けず、未コミットの変更があっても進める。マージが触るファイルと重なるときは git が止める。
-スクリプトは、fish の定義がない環境でも動くよう、`gum` を呼ばずに同じ手順を bash で行う。`gum` との違いは次の3つ。
+スクリプトは、fish の定義がない環境でも動くよう、`gum` を呼ばずに同じ手順を bash で行う。`gum` との違いは次の4つ。
 
 - 競合マーカーは、解消に使う `git-upstream-sync` と同じ `zdiff3` 形式で出す。
+- PR がマージ済みかクローズ済みのワークツリーは、もう更新が要らないので SKIP にする。
 - PR がなく、`origin/HEAD` が未設定か、既定ブランチが元のブランチと違うとき（develop で開発し、main が既定のリポジトリなど）は、マージ先を決められないので SKIP にする。
 - `git push` の案内は、標準出力の表の NOTE に書く。
 
