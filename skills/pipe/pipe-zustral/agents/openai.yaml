@@ -1,0 +1,4 @@
+interface:
+  display_name: "pipe-zustral"
+  short_description: "README の項目や issue を1つ、事前調査から敵対的に検証した PR のマージまで進める"
+  default_prompt: "$pipe-zustral を使い、片付けたい README の項目か issue の番号と、成果物を置くディレクトリを渡して進めてください。"
