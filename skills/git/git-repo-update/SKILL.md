@@ -1,6 +1,6 @@
 ---
 name: git-repo-update
-description: 日報（nippo.md か nippo.adoc）に載っている開いた PR のうちワークツリーがないものを git-wt で作り直し、AICROSS 配下の develop・main を fish の gp で pull し、PR がマージ済みのワークツリーはローカル・リモートのブランチごと消し、残りの git-wt のワークツリーに fish の gum と同じ手順で PR の base をマージして、競合を解消する。
+description: 日報（nippo.md か nippo.adoc）に載っている開いた PR のうちワークツリーがないものを git-wt で作り直し、AICROSS 配下の develop・main を fish の gp で pull し、PR がマージ済みのワークツリーはローカル・リモートのブランチごと消し、残りの git-wt のワークツリーに fish の gum と同じ手順で PR の base をマージして、競合を解消する。最後に、日報の課題ごとの現状とネクストアクションを看板 ticket-kanban に書く。
 disable-model-invocation: true
 ---
 
@@ -58,10 +58,10 @@ KIND が `delete` の行は、PR がマージ済みのワークツリーを消�
 
 | RESULT | 状態 | 次にやること |
 | --- | --- | --- |
-| OK | 更新できた。NOTE に `git push が必要` があれば、手元でマージしたコミットが origin にまだない | 手順3で報告する |
+| OK | 更新できた。NOTE に `git push が必要` があれば、手元でマージしたコミットが origin にまだない | 手順4で報告する |
 | CONFLICT | マージが競合で止まった。NOTE の `merge origin/<…>` が取り込んだ元。未コミットの変更があれば、そのことも NOTE にある | 手順2で解消する |
-| FAIL | `git wt`・`gp`・`git merge`・ブランチの削除が失敗した（fast-forward できない、gh の認証エラーなど） | 標準エラーから原因を読み、手順3で報告する |
-| SKIP | 更新の対象外。理由は NOTE にある | そのままにして、手順3で NOTE を報告する。NOTE が「分岐している」の行は、どちらのコミットを残すかをユーザーに聞く |
+| FAIL | `git wt`・`gp`・`git merge`・ブランチの削除が失敗した（fast-forward できない、gh の認証エラーなど） | 標準エラーから原因を読み、手順4で報告する |
+| SKIP | 更新の対象外。理由は NOTE にある | そのままにして、手順4で NOTE を報告する。NOTE が「分岐している」の行は、どちらのコミットを残すかをユーザーに聞く |
 
 ## 2. CONFLICT の行で競合を解消する
 
@@ -72,7 +72,30 @@ CONFLICT の行ごとに PATH へ移動し、[`git-upstream-sync`](../git-upstre
 - NOTE に「未コミットの変更か未追跡のファイルがある」とある行では、手順3・4の `git add -A` が、元からあった変更までコミットに入れてしまう。`git-upstream-sync` の手順1と同じく、既存の変更を stash・破棄・コミットせず、ユーザーに処理方法を確認してから進める。
 - 手順5の `mise run test` がないリポジトリでは、そのリポジトリのテストの手順を使う。
 
-## 3. 報告する
+## 3. 看板の現状とネクストアクションを書く
+
+日報に載っている課題（`RICHME-数字`）ごとに、ローカルの看板 ticket-kanban（`~/develop/github.com.sogen/seiei-sogen/ticket-kanban`）のカードの「現状」「ネクストアクション」を書く。
+書き方と何を書くかは、看板の `docs/agent-note-guide.md` に従う。最初にそれを読む。
+
+材料は次のとおり。
+
+- 日報の課題の行にある Backlog のステータス
+- 課題の PR の状態（開いている・マージ済み・クローズ）。`gh pr view <URL> --json state,reviewDecision,mergeable` で読む
+- 手順1・2の結果（作ったワークツリー、消したブランチ、競合とその解消、`git push` が必要なブランチ）
+
+課題ごとに、次の形で 1 回ずつ実行する。Bun は mise で看板のリポジトリにだけ入っているので、`mise -C` を付ける。
+
+```sh
+mise -C ~/develop/github.com.sogen/seiei-sogen/ticket-kanban exec -- bun scripts/note.ts RICHME-5465 \
+  --current "<今どこまで進んでいるか。1〜3 文>" \
+  --next "<次に誰が何をするか。1〜3 個>"
+```
+
+- 上書きなので、前回書いた内容のうち、もう正しくない文は残さない。
+- PR やステータスから分からないこと（レビューで言われた中身など）は推測で書かない。書くなら「（推測）」と付ける。
+- 看板のリポジトリがない、`note.ts` が失敗した、のどちらでも、手順1・2の結果は変わらない。失敗した課題と理由を手順4で報告する。
+
+## 4. 報告する
 
 結果の表に加えて、次を報告する。
 
@@ -80,6 +103,7 @@ CONFLICT の行ごとに PATH へ移動し、[`git-upstream-sync`](../git-upstre
 - 消したブランチ（KIND が `delete` の OK の行）
 - `git push` が必要なブランチ（NOTE にそう書かれた OK の行と、手順2で解消した行）
 - FAIL と SKIP の理由、解消できなかった競合
+- 看板に現状とネクストアクションを書いた課題と、書けなかった課題の理由
 
 push は、ユーザーに頼まれたときだけ行う。マージなので、force ではない通常の `git push` で送れる。
 
