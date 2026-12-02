@@ -34,7 +34,9 @@ PR がマージ済みのワークツリーは、base をマージする代わり
 - 手元のブランチの先頭が、PR の head にも `origin/<base>` にも入っていない
 - `origin/<ブランチ>` の先頭が、PR の head にも `origin/<base>` にも入っていない
 
-確かめたあとに別の場所から push されていれば、リモートのブランチは消さずに FAIL にする（`--force-with-lease`）。
+確かめたあとに別の場所から push されていれば、リモートのブランチは消さずに FAIL にする。
+`--force-with-lease` も force の push に当たるので使わず、消す直前に `git ls-remote` で読み直してから、通常の `git push origin --delete` で消す。
+読み直してから消すまでのごく短い間に push されたコミットは守れない。
 
 ## 1. 一括で更新する
 

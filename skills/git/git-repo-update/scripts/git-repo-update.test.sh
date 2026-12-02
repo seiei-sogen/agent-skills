@@ -47,13 +47,13 @@ case $head in
   feat-closed) printf 'CLOSED\t7\tdevelop\t-\n' ;;
 esac
 EOF
-# git は本物に渡すが、feat-merged-race を消す push の直前にだけ、別の場所から1コミット push する。確かめたあとの push を再現する。
+# git は本物に渡すが、feat-merged-race を消す直前の読み直しの前にだけ、別の場所から1コミット push する。確かめたあとの push を再現する。
 export REAL_GIT
 REAL_GIT=$(command -v git)
 cat >"$t/bin/git" <<'EOF'
 #!/usr/bin/env bash
 case " $* " in
-  *" --delete feat-merged-race "*)
+  *" ls-remote origin refs/heads/feat-merged-race "*)
     s=$GH_FAKE_TMP/seed
     "$REAL_GIT" -C "$s" switch -q feat-merged-race && echo race >"$s/race.txt" && "$REAL_GIT" -C "$s" add race.txt &&
       "$REAL_GIT" -C "$s" commit -qm race && "$REAL_GIT" -C "$s" push -q origin feat-merged-race ;;
@@ -152,7 +152,9 @@ expect SKIP feat-merged-dirty /manual-feat-merged-dirty "未コミット"
 expect SKIP feat-merged-remote /manual-feat-merged-remote "origin/feat-merged-remote"
 expect SKIP main /manual-main "長く使うブランチ"
 expect SKIP feat-merged-stacked /manual-feat-merged-stacked "開いた PR #9 の base"
-expect FAIL feat-merged-race /manual-feat-merged-race "push origin --delete"
+expect FAIL feat-merged-race /manual-feat-merged-race "origin/feat-merged-race が変わった"
+# 共通のルールで force の push（--force-with-lease を含む）を禁じているので、スクリプトに戻さない。
+! grep -n -e '--force' "$here/git-repo-update.sh" >&2 || { echo "NG: git-repo-update.sh に --force がある" >&2; fail=1; }
 expect SKIP feat-closed /manual-feat-closed "CLOSED"
 # 報告の手順は KIND が delete の行を「消したブランチ」として拾う。
 for b in $merged main; do

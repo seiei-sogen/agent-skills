@@ -74,9 +74,13 @@ delete_merged() { # delete_merged <repo> <path> <branch> <PR 番号> <PR の hea
   fi
   [ -z "$why" ] || { add SKIP delete "$3" "$2" "PR #$4 はマージ済みだが、${why}ので消さない"; return; }
   echo "== delete: $2 ($3)" >&2
-  # 確かめたあとに別の場所から push されていれば、消さずに失敗させる。
-  if [ -n "$remote" ] &&
-    ! git -C "$2" push -q origin --force-with-lease="refs/heads/$3:$(git -C "$2" rev-parse "origin/$3")" --delete "$3" >&2; then
+  # 確かめたあとに別の場所から push されていれば、消さずに失敗させる。force-with-lease も force の push に当たるので使わず、消す直前に読み直す。
+  # shortcut: 読み直してから push --delete までのごく短い間に push されたコミットは消える。force を使わない条件つきの削除が git か GitHub にできたら置き換える。
+  if [ -n "$remote" ] && [ "$(git -C "$2" ls-remote origin "refs/heads/$3" | cut -f1)" != "$(git -C "$2" rev-parse "origin/$3")" ]; then
+    add FAIL delete "$3" "$2" "確かめたあとに origin/$3 が変わったか、読み直せなかったので消さない"
+    return
+  fi
+  if [ -n "$remote" ] && ! git -C "$2" push -q origin --delete "$3" >&2; then
     add FAIL delete "$3" "$2" "git push origin --delete に失敗"
     return
   fi
