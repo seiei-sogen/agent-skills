@@ -1,0 +1,5 @@
+interface:
+  display_name: "todo-and-repo-update"
+  short_description: "マージ済みのブランチを消して AICROSS 配下のリポジトリを更新し、続けてその結果で看板の ToDo を動かし、足し、推奨の対応順に並べます"
+policy:
+  allow_implicit_invocation: false
