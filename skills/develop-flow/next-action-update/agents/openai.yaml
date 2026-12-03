@@ -1,3 +1,3 @@
 interface:
   display_name: "next-action-update"
-  short_description: "ticket-kanban の ToDo を、終わったものは「終わった」へ動かし、次の作業を題名とプロンプトになる本文で足し、推奨の対応順を振ります"
+  short_description: "ticket-kanban の ToDo を、終わったものは「終わった」へ動かし、次の作業を題名とプロンプトになる本文で足し、未完了の ToDo を推奨の対応順に並べます"

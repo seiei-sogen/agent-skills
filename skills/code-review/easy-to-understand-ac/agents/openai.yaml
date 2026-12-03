@@ -1,0 +1,4 @@
+interface:
+  display_name: "easy-to-understand-ac"
+  short_description: "対象を図と易しい日本語で説明するページを書き、ticket-kanban の Easy to Understand タブに新しい順で並べます"
+  default_prompt: "$easy-to-understand-ac を使って、直前のやり取りをやさしく説明し、看板に載せてください。"
